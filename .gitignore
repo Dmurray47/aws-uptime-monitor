@@ -15,3 +15,33 @@ credentials
 # Windows and editor clutter
 Thumbs.db
 .vscode/
+
+import time
+import urllib.request
+import urllib.error
+
+
+def check_site(url):
+    """Visit a website once and report what happened."""
+    start = time.time()
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            status = response.status
+    except urllib.error.HTTPError as error:
+        status = error.code      # the site answered, but with an error code
+    except Exception:
+        status = None            # no answer at all (site down or unreachable)
+
+    elapsed_ms = round((time.time() - start) * 1000)
+    is_up = status is not None and 200 <= status < 400
+
+    return {"url": url, "status": status, "ms": elapsed_ms, "up": is_up}
+
+
+if __name__ == "__main__":
+    sites = ["https://example.com", "https://github.com"]
+    for site in sites:
+        print(check_site(site))
+        # Build output
+*.zip
+out.json
