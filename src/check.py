@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import ssl
@@ -38,19 +39,52 @@ def check_site(url):
     }
 
 
-def send_alert(down_sites):
-    """Email a summary of the sites that are down. Returns True if sent."""
+def get_previous_up(url):
+    """Last saved status: True, False, or None if unknown."""
+    table = os.environ.get("TABLE_NAME")
+    if not table:
+        return None
+    try:
+        import boto3  # already available inside Lambda
+        item = boto3.client("dynamodb").get_item(
+            TableName=table, Key={"url": {"S": url}}
+        ).get("Item")
+        return item["up"]["BOOL"] if item else None
+    except Exception as error:
+        print(f"could not read status for {url}: {error}")
+        return None
+
+
+def save_status(result):
+    """Remember this check for next time."""
+    table = os.environ.get("TABLE_NAME")
+    if not table:
+        return
+    try:
+        import boto3
+        boto3.client("dynamodb").put_item(
+            TableName=table,
+            Item={
+                "url": {"S": result["url"]},
+                "up": {"BOOL": result["up"]},
+                "ms": {"N": str(result["ms"])},
+                "checked_at": {"S": datetime.datetime.now(datetime.timezone.utc).isoformat()},
+            },
+        )
+    except Exception as error:
+        print(f"could not save status for {result['url']}: {error}")
+
+
+def send_email(subject, lines):
+    """Publish one message to the alert topic. Returns True if sent."""
     topic_arn = os.environ.get("SNS_TOPIC_ARN")
-    if not topic_arn or not down_sites:
+    if not topic_arn or not lines:
         return False
-
-    import boto3  # already available inside Lambda
-
-    lines = [f"- {r['url']}: {r['error'] or r['status']}" for r in down_sites]
+    import boto3
     boto3.client("sns").publish(
         TopicArn=topic_arn,
-        Subject=f"ALERT: {len(down_sites)} site(s) down",
-        Message="These sites failed their check:\n\n" + "\n".join(lines),
+        Subject=subject,
+        Message="\n".join(lines),
     )
     return True
 
@@ -61,15 +95,32 @@ def lambda_handler(event, context):
     sites = [s.strip() for s in raw.split(",") if s.strip()]
 
     results = [check_site(site) for site in sites]
+    newly_down = []
+    recovered = []
+
     for result in results:
         print(json.dumps(result))   # shows up in CloudWatch logs
+        previous = get_previous_up(result["url"])
+        if not result["up"] and previous is not False:
+            newly_down.append(result)       # just went down (or status unknown)
+        if result["up"] and previous is False:
+            recovered.append(result)        # was down, now back up
+        save_status(result)
 
-    down = [r for r in results if not r["up"]]
-    alerted = send_alert(down)
+    alerted = send_email(
+        f"ALERT: {len(newly_down)} site(s) down",
+        [f"- {r['url']}: {r['error'] or r['status']}" for r in newly_down],
+    )
+    recovery_sent = send_email(
+        f"RECOVERED: {len(recovered)} site(s) back up",
+        [f"- {r['url']} is back up ({r['ms']} ms)" for r in recovered],
+    )
+
     return {
         "checked": len(results),
-        "down": len(down),
+        "down": len([r for r in results if not r["up"]]),
         "alerted": alerted,
+        "recovered": recovery_sent,
         "results": results,
     }
 

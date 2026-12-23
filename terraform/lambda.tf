@@ -54,6 +54,8 @@ resource "aws_lambda_function" "checker" {
     variables = {
       SITES         = join(",", var.sites)
       SNS_TOPIC_ARN = aws_sns_topic.alerts.arn
+      TABLE_NAME    = aws_dynamodb_table.status.name
+      TABLE_NAME    = aws_dynamodb_table.status.name
     }
   }
 
