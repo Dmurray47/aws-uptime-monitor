@@ -38,6 +38,23 @@ def check_site(url):
     }
 
 
+def send_alert(down_sites):
+    """Email a summary of the sites that are down. Returns True if sent."""
+    topic_arn = os.environ.get("SNS_TOPIC_ARN")
+    if not topic_arn or not down_sites:
+        return False
+
+    import boto3  # already available inside Lambda
+
+    lines = [f"- {r['url']}: {r['error'] or r['status']}" for r in down_sites]
+    boto3.client("sns").publish(
+        TopicArn=topic_arn,
+        Subject=f"ALERT: {len(down_sites)} site(s) down",
+        Message="These sites failed their check:\n\n" + "\n".join(lines),
+    )
+    return True
+
+
 def lambda_handler(event, context):
     """The entry point AWS calls on every scheduled run."""
     raw = os.environ.get("SITES", "https://example.com,https://github.com")
@@ -48,7 +65,13 @@ def lambda_handler(event, context):
         print(json.dumps(result))   # shows up in CloudWatch logs
 
     down = [r for r in results if not r["up"]]
-    return {"checked": len(results), "down": len(down), "results": results}
+    alerted = send_alert(down)
+    return {
+        "checked": len(results),
+        "down": len(down),
+        "alerted": alerted,
+        "results": results,
+    }
 
 
 if __name__ == "__main__":

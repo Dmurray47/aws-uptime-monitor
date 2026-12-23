@@ -19,3 +19,7 @@ variable "schedule" {
   description = "How often to run the checks"
   default     = "rate(5 minutes)"
 }
+variable "alert_email" {
+  type        = string
+  description = "Where down-alerts are sent"
+}

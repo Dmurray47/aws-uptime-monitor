@@ -52,7 +52,8 @@ resource "aws_lambda_function" "checker" {
 
   environment {
     variables = {
-      SITES = join(",", var.sites)
+      SITES         = join(",", var.sites)
+      SNS_TOPIC_ARN = aws_sns_topic.alerts.arn
     }
   }
 
